@@ -1,0 +1,24 @@
+{
+  "name": "surah-hadith-monitor",
+  "version": "1.0.0",
+  "description": "Monitor surahquran.com for surah & hadith changes with SQLite storage",
+  "main": "surah-hadith-monitor.js",
+  "scripts": {
+    "start": "node surah-hadith-monitor.js",
+    "test": "node surah-hadith-monitor.js --mode=test --url=https://surahquran.com/Hadith-1090.html",
+    "range": "node surah-hadith-monitor.js --mode=range --range=1-10",
+    "initial": "node surah-hadith-monitor.js --mode=real --initial-only",
+    "full": "node surah-hadith-monitor.js --mode=real",
+    "compare-only": "node surah-hadith-monitor.js --mode=compare-only"
+  },
+  "dependencies": {
+    "axios": "^1.6.8",
+    "better-sqlite3": "^11.0.0",
+    "cheerio": "^1.0.0-rc.12",
+    "cli-progress": "^3.12.0",
+    "p-limit": "^3.1.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
