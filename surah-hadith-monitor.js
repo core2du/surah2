@@ -6,6 +6,30 @@ const pLimit = require('p-limit');
 const { createHash } = require('crypto');
 const ProgressBar = require('cli-progress');
 const fs = require('fs');
+const express = require('express');
+
+// ============ Health Check Server (بسيط جدًا) ============
+// الغرض الوحيد: يخلي المنصة تعرف إن التطبيق "حي".
+// مش بيتدخل في شغل المراقبة خالص.
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.get('/', (req, res) => {
+  res.status(200).send('OK');
+});
+
+app.get('/health', (req, res) => {
+  res.status(200).json({ status: 'running', time: new Date().toISOString() });
+});
+
+const httpServer = app.listen(PORT, '0.0.0.0', () => {
+  console.log(`✅ Health check server listening on port ${PORT}`);
+});
+
+httpServer.on('error', (err) => {
+  // لو البورت مشغول أو فيه مشكلة، مش هنوقف التطبيق
+  console.log(`⚠️ Health check server error (مش هتوقف المراقبة): ${err.message}`);
+});
 
 // ============ الإعدادات ============
 const BASE_URL = 'https://surahquran.com';
@@ -65,7 +89,6 @@ async function withRetry(fn, maxRetries = MAX_RETRIES, baseDelay = 2000) {
       return await fn();
     } catch (err) {
       lastError = err;
-      // لا تعيد المحاولة على 404
       if (err.response && err.response.status === 404) throw err;
       if (attempt < maxRetries) {
         const delay = baseDelay * attempt;
@@ -124,6 +147,7 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`\n🛑 ${signal} received، جاري إغلاق قاعدة البيانات...`);
+  try { httpServer.close(); } catch (e) {}
   try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch (e) {}
   try { db.close(); } catch (e) {}
   console.log('✅ تم الإغلاق بنجاح.');
@@ -322,19 +346,18 @@ function extractHadithData(html) {
 }
 
 // ============ معالجة سورة ============
-async function processSurah(number, comparisonMode = false) {
+async function processSurah(number) {
   const url = `${BASE_URL}/${number}.html`;
   const html = await fetchPage(url);
   if (!html) return { status: 'notfound' };
 
   const content = extractSurahContent(html);
   const hash = sha256(content);
-  const existing = db.prepare('SELECT hash, content FROM surahs WHERE number = ?').get(number);
+  const existing = db.prepare('SELECT hash FROM surahs WHERE number = ?').get(number);
 
   if (existing && existing.hash === hash) return { status: 'unchanged' };
 
   if (existing) {
-    // التغيير مكتشف! أوقف فورًا
     console.log(`\n🚨🚨🚨 تغير في السورة ${number}! 🚨🚨🚨`);
     console.log(`الرابط: ${url}`);
     console.log(`الهاش القديم: ${existing.hash}`);
@@ -370,7 +393,6 @@ async function processHadith(number) {
   if (existing && existing.hash === hash) return { status: 'unchanged' };
 
   if (existing) {
-    // التغيير مكتشف! أوقف فورًا
     console.log(`\n🚨🚨🚨 تغير في الحديث ${number}! 🚨🚨🚨`);
     console.log(`الرابط: ${url}`);
     console.log(`الهاش القديم: ${existing.hash}`);
@@ -557,7 +579,7 @@ async function comparisonLoop() {
 
     for (let i = 1; i <= TOTAL_SURAHS; i++) {
       try {
-        const result = await processSurah(i, true);
+        const result = await processSurah(i);
         if (result.status === 'unchanged') console.log(`✅ سورة ${i}: لم تتغير`);
         else if (result.status === 'notfound') console.log(`⚠️ سورة ${i}: 404`);
       } catch (err) {
@@ -565,6 +587,7 @@ async function comparisonLoop() {
           console.log(`\n🛑🛑🛑 توقف المقارنة! 🛑🛑🛑`);
           console.log(`السبب: ${err.message}`);
           console.log(`التفاصيل:`, JSON.stringify(err.details, null, 2));
+          try { httpServer.close(); } catch (e) {}
           try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch (e) {}
           try { db.close(); } catch (e) {}
           process.exit(1);
@@ -648,6 +671,7 @@ async function main() {
     });
   }
 
+  try { httpServer.close(); } catch (e) {}
   try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch (e) {}
   db.close();
 }
@@ -659,6 +683,7 @@ main().catch(err => {
   } else {
     console.error('❌ خطأ عام:', err);
   }
+  try { httpServer.close(); } catch (e) {}
   try { db.pragma('wal_checkpoint(TRUNCATE)'); } catch (e) {}
   try { db.close(); } catch (e) {}
   process.exit(1);
